@@ -1,0 +1,158 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacy Live Alarm</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#100d19;color:white;
+  font-family:Arial,sans-serif;min-height:100vh;
+  display:flex;justify-content:center;align-items:center;
+  padding:20px
+}
+main{
+  width:100%;max-width:420px;background:#1b1728;
+  border:1px solid #39304c;border-radius:24px;
+  padding:28px;text-align:center
+}
+h1{font-size:30px;margin:5px 0}
+.sub{color:#aaa2b8;margin-bottom:28px}
+.status{
+  background:#292338;border-radius:14px;padding:18px;
+  margin:20px 0;color:#c6b8dc
+}
+.dot{display:inline-block;width:9px;height:9px;
+  border-radius:50%;background:#777;margin-right:8px}
+button{
+  width:100%;padding:16px;border:0;border-radius:12px;
+  font-size:16px;font-weight:bold;margin:7px 0;
+  cursor:pointer
+}
+.start{background:#a855f7;color:white}
+.test{background:#342b47;color:white}
+.stop{background:#ef4444;color:white}
+.small{font-size:12px;color:#8f879e;line-height:1.5}
+.hidden{display:none}
+#alarm{background:#5b1729;border:1px solid #ff4b68;
+  padding:20px;border-radius:14px;margin-top:15px}
+</style>
+</head>
+<body>
+<main>
+  <div style="font-size:42px">🔔</div>
+  <h1>Lacy Live Alarm</h1>
+  <p class="sub">Never miss a stream again.</p>
+
+  <div class="status">
+    <span class="dot" id="dot"></span>
+    <span id="status">Not monitoring</span>
+    <p id="checked" class="small">Waiting to start</p>
+  </div>
+
+  <button class="start" id="start">START MONITORING</button>
+  <button class="test" id="test">TEST SOUND</button>
+
+  <div id="alarm" class="hidden">
+    <h2>🔴 LACY IS LIVE!</h2>
+    <p>The alarm is playing!</p>
+    <button class="stop" id="stopAlarm">STOP ALARM</button>
+  </div>
+
+  <p class="small">
+    Keep this page open and your phone awake for the alarm to work.
+    Safari may pause it when the page is in the background.
+  </p>
+</main>
+
+<script>
+let monitoring=false;
+let alarmPlaying=false;
+let audio;
+let beepTimer;
+let pollTimer;
+let wakeLock=null;
+let previousLive=false;
+
+function beep(){
+  if(!audio) audio=new (window.AudioContext||window.webkitAudioContext)();
+  if(audio.state==="suspended") audio.resume();
+
+  const oscillator=audio.createOscillator();
+  const gain=audio.createGain();
+  oscillator.type="square";
+  oscillator.frequency.value=880;
+  gain.gain.value=0.35;
+  oscillator.connect(gain);
+  gain.connect(audio.destination);
+  oscillator.start();
+  oscillator.stop(audio.currentTime+0.4);
+}
+
+function startAlarm(){
+  if(alarmPlaying)return;
+  alarmPlaying=true;
+  document.getElementById("alarm").classList.remove("hidden");
+  beep();
+  beepTimer=setInterval(beep,650);
+}
+
+function stopAlarm(){
+  alarmPlaying=false;
+  clearInterval(beepTimer);
+  document.getElementById("alarm").classList.add("hidden");
+}
+
+async function checkStatus(){
+  try{
+    const response=await fetch("/api/status");
+    if(!response.ok)throw new Error();
+    const data=await response.json();
+
+    document.getElementById("status").textContent=
+      data.isLive?"Lacy is LIVE!":"Waiting for Lacy...";
+    document.getElementById("dot").style.background=
+      data.isLive?"#ef4444":"#a855f7";
+    document.getElementById("checked").textContent=
+      "Last checked: "+new Date().toLocaleTimeString();
+
+    if(data.isLive&&!previousLive)startAlarm();
+    previousLive=data.isLive;
+  }catch(error){
+    document.getElementById("status").textContent="Server connection error";
+  }
+}
+
+document.getElementById("start").onclick=async()=>{
+  monitoring=true;
+  document.getElementById("start").textContent="MONITORING...";
+  await checkStatus();
+  pollTimer=setInterval(checkStatus,30000);
+
+  try{
+    if("wakeLock" in navigator){
+      wakeLock=await navigator.wakeLock.request("screen");
+    }
+  }catch(e){}
+};
+
+document.getElementById("test").onclick=()=>{
+  startAlarm();
+};
+
+document.getElementById("stopAlarm").onclick=stopAlarm;
+
+document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState==="visible"&&monitoring){
+    await checkStatus();
+    try{
+      if("wakeLock" in navigator)
+        wakeLock=await navigator.wakeLock.request("screen");
+    }catch(e){}
+  }
+});
+</script>
+</body>
+</html>
